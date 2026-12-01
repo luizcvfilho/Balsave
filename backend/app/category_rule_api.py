@@ -51,7 +51,7 @@ class RuleUpdate(BaseModel):
 def _context(connection, owner: UUID, items: tuple[UUID, ...], draft: dict):
     # Serialize the full read/preview/write transaction with other preference
     # writers, including other backend processes.
-    category_store._lock_owner(connection, owner)
+    category_store.lock_owner(connection, owner)
     categories = category_store.ensure_default_categories(connection, owner)
     rules = category_rule_store.list_rules(connection, owner)
     assignments = category_store.assignments(connection, owner)

@@ -1,7 +1,7 @@
 import os
 from collections import OrderedDict
 from copy import deepcopy
-from datetime import datetime
+from datetime import date, datetime
 from hmac import digest
 from threading import Lock
 from time import monotonic
@@ -13,7 +13,7 @@ from fastapi import APIRouter, Depends, HTTPException
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel, ConfigDict, Field
 
-from app import auth, category_catalog, category_rule_store, category_store, database, pluggy, receivable_store, tag_store
+from app import auth, category_catalog, category_rule_store, category_store, database, manual_store, pluggy, receivable_store, tag_store
 from app.category_resolution import apply_categories
 from app.financial_snapshot import REPORT_TIMEZONE, load_snapshot
 
@@ -199,20 +199,17 @@ def snapshot(owner: UUID = Depends(auth.require_user)) -> JSONResponse:
                     try:
                         data = owner_snapshot(owner, items, connection)
                     except pluggy.PluggyError:
-                        data = saved_receivables_snapshot(connection, owner, len(items))
-                        if not data["receivableGroups"]:
-                            raise
+                        data = empty_owner_snapshot(connection, owner, len(items))
                 else:
-                    data = saved_receivables_snapshot(connection, owner, 0)
-                    if not data["receivableGroups"]:
-                        return response({"connected": False})
+                    data = empty_owner_snapshot(connection, owner, 0)
+                data = include_manual_ledger(connection, owner, data)
         return response({"connected": True, "data": public_snapshot(data)})
     except (KeyError, psycopg.Error, pluggy.PluggyError):
         raise HTTPException(status_code=503, detail="Could not load financial data") from None
 
 
-def saved_receivables_snapshot(connection, owner: UUID, connection_count: int) -> dict:
-    return receivable_store.apply(connection, owner, {
+def empty_owner_snapshot(connection, owner: UUID, connection_count: int) -> dict:
+    return apply_owner_preferences(connection, owner, {
         "asOf": datetime.now(REPORT_TIMEZONE).date().isoformat(),
         "accounts": [],
         "cards": [],
@@ -221,6 +218,24 @@ def saved_receivables_snapshot(connection, owner: UUID, connection_count: int) -
         "connectionCount": connection_count,
         "failedConnections": connection_count,
     })
+
+
+def include_manual_ledger(connection, owner: UUID, data: dict) -> dict:
+    manual = manual_store.read(connection, owner, date.fromisoformat(data["asOf"]))
+    categories = {category["id"]: category for category in data["categories"]}
+    for entry in manual["transactions"]:
+        if entry["kind"] == "expense":
+            category = categories.get(entry.pop("_localCategoryId"))
+            if category:
+                entry.update(category=category["name"], categoryId=category["id"],
+                             categoryKey=category["code"] or f"custom:{category['id']}", categorySource="manual")
+            else:
+                entry.update(category="Sem categoria", categoryId=None, categoryKey="uncategorized", categorySource="unclassified")
+
+    return {**data, **manual, "manualLedgerAvailable": True,
+            "accounts": [*data["accounts"], *manual["accounts"]],
+            "cards": [*data["cards"], *manual["cards"]],
+            "transactions": sorted([*data["transactions"], *manual["transactions"]], key=lambda entry: entry["date"])}
 
 
 @router.post("/reconciliation")

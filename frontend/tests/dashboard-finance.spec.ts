@@ -50,6 +50,17 @@ test("consolidates accounts by bank and totals card usage and limits separately"
   ])).toEqual({ usedCents: 480003, limitCents: 1200000 });
 });
 
+test("shows a manual transfer in each statement without counting it as income or expense", () => {
+  const inflow = { id: "income", name: "Income", kind: "income", date: "2026-11-01", amountCents: 5001 } as const;
+  const purchase = { id: "purchase", name: "Card purchase", kind: "expense", date: "2026-11-02", amountCents: 2001 } as const;
+  const outgoing = { id: "debit", manualId: "debit", name: "Card payment", kind: "transfer", direction: "out",
+    accountId: "wallet", date: "2026-11-08", amountCents: 2001 } as const;
+  const incoming = { ...outgoing, id: "credit", direction: "in", accountId: undefined, cardId: "card" } as const;
+  expect(bankBalanceImpact(outgoing)).toBe(-2001);
+  expect(transactionTotals([inflow, purchase, outgoing, incoming])).toEqual({ incomingCents: 5001, outgoingCents: 2001, netCents: 3000 });
+  expect(categoryBreakdown(spendingByMonth([purchase, outgoing, incoming], "2026-11-08"), "2026-11").totalCents).toBe(2001);
+});
+
 test("keeps individual bank movements and removes paired transfers from consolidated month-end changes", () => {
   const sent = {
     id: "sent", name: "Pix sent", kind: "transfer", direction: "out", internalTransfer: "account", reconciliation: "automatic",

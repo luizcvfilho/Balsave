@@ -11,6 +11,8 @@ import { cardLabel, type FinancialData } from "./financial-data";
 
 function buildReports(data: FinancialData, live: boolean) {
   const { accounts, asOf, balanceSnapshots, cards } = data;
+  const archivedAccounts = data.archivedAccounts ?? [];
+  const archivedCards = data.archivedCards ?? [];
   const tags = data.tags ?? [];
   const investments = data.investments ?? [];
   const positions = [...accounts, ...investments.filter(position => !position.includedInAccountId)];
@@ -18,6 +20,7 @@ function buildReports(data: FinancialData, live: boolean) {
   const reportedTransactions = data.transactions.filter(transaction => transaction.date <= asOf);
   const months = data.spendingMonths ?? [...new Set([
     currentMonth, ...reportedTransactions.map(transaction => transaction.date.slice(0, 7)),
+    ...(data.manualBalanceSnapshots ?? []).map(({ month }) => month),
   ])].sort().reverse();
   const monthOptions = months.map(month => ({ value: month, label: formatMonth(month) }));
   const plannedInstallments = cards.flatMap(card => card.installments.map(installment => ({
@@ -43,10 +46,10 @@ function buildReports(data: FinancialData, live: boolean) {
     ...plannedInstallments.map(plan => [plan.categoryKey ?? categoryKeyForLabel(plan.category), plan.category] as const),
   ]).entries()].map(([value, label]) => ({ value, label }))
     .sort((first, second) => first.label.localeCompare(second.label, "pt-BR"));
-  const sources = new Map<string, { bank: string; detail: string; label: string; cardEnding?: string }>([...accounts, ...investments].map(({ id, bank, name }) => [id, {
-    bank, detail: name, label: `${bank} · ${name}`,
+  const sources = new Map<string, { bank: string; detail: string; label: string; cardEnding?: string }>([...accounts, ...archivedAccounts, ...investments].map(({ id, bank, name, manual }) => [id, {
+    bank, detail: manual && bank === name ? "Conta manual" : name, label: manual && bank === name ? name : `${bank} · ${name}`,
   }]));
-  for (const card of cards) {
+  for (const card of [...cards, ...archivedCards]) {
     const detail = card.lastFour ? `Cartão •••• ${card.lastFour}` : card.name || "Cartão";
     sources.set(card.id, { bank: card.bank, detail, label: cardLabel(card), cardEnding: card.lastFour });
   }
@@ -78,21 +81,28 @@ function buildReports(data: FinancialData, live: boolean) {
       live && transaction.kind === "transfer" && transaction.internalTransfer && !transaction.reconciliation
       && transaction.amountCents && comparable.has(transaction.accountId ?? transaction.investmentId ?? ""),
     ).map(({ date }) => date.slice(0, 7)).sort().at(-1) ?? "";
-    const points = snapshots.flatMap(({ month, accounts }) => {
+    const manualSnapshots = new Map((data.manualBalanceSnapshots ?? []).filter(({ month }) => month < currentMonth)
+      .map(({ month, accounts }) => [month, accounts.filter(includesBank)] as const).filter(([, accounts]) => accounts.length));
+    const providerPoints = snapshots.flatMap(({ month, accounts }) => {
       const included = accounts.filter(account => comparable.has(account.id));
       return included.length === comparable.size
         ? [{ month, cents: summarizeBalances(included).totalCents + bankTransfersAfterMonth(reportedTransactions, comparable, month),
             hasUnmatchedTransfers: month < lastUnmatchedMonth }]
         : [];
     });
+    const activeManual = accounts.filter(account => account.manual && includesBank(account)).length;
     const available = positions.filter(includesBank).length;
-    const partial = comparable.size < available;
-    const coverage = partial ? ` O gráfico cobre ${comparable.size} de ${available} contas disponíveis.` : "";
+    const tracked = comparable.size + activeManual;
+    const partial = tracked < available;
+    const points = comparable.size
+      ? providerPoints.map(point => ({ ...point, cents: point.cents + summarizeBalances(manualSnapshots.get(point.month) ?? []).totalCents }))
+      : [...manualSnapshots].map(([month, accounts]) => ({ month, cents: summarizeBalances(accounts).totalCents, hasUnmatchedTransfers: false }));
+    const coverage = partial ? ` O gráfico cobre ${tracked} de ${available} contas disponíveis.` : "";
     const investmentCoverage = investments.length ? " Investimentos estimados por fluxo de caixa, com a valorização histórica pendente." : "";
     const transferCoverage = points.some(point => point.hasUnmatchedTransfers)
       ? " Alguns fechamentos incluem transferências internas com origem ou destino incerto." : "";
-    const description = live && latestClosed
-      ? `Saldo no último dia de cada mês, estimado a partir dos lançamentos efetivados.${coverage}${investmentCoverage}${transferCoverage}`
+    const description = live && points.length
+      ? `${comparable.size ? "Saldo estimado no último dia de cada mês." : "Saldo no último dia de cada mês."}${coverage}${investmentCoverage}${transferCoverage}`
       : undefined;
     const onlyPoint = points.length === 1 ? points[0] : undefined;
     const emptyMessage = onlyPoint
@@ -106,7 +116,7 @@ function buildReports(data: FinancialData, live: boolean) {
     const coverage = hasUnmatchedTransfers ? " · Transferências com dados incompletos" : "";
     return {
       axisLabel: formatShortMonth(month),
-      label: `${live ? "Fechamento estimado" : "Fechamento"} em ${closingDate}${coverage}`,
+      label: `${live && data.connectionCount ? "Fechamento estimado" : "Fechamento"} em ${closingDate}${coverage}`,
       values: [cents],
     };
   }
@@ -120,7 +130,7 @@ function buildReports(data: FinancialData, live: boolean) {
   }
 
   return {
-    ...data, tags, investments, positions, receivableGroups, receivables, receivableCredits, live, currentMonth, months, monthOptions, reportedTransactions, spending, expenses, trackedRefunds,
+    ...data, tags, investments, archivedAccounts, archivedCards, positions, receivableGroups, receivables, receivableCredits, live, currentMonth, months, monthOptions, reportedTransactions, spending, expenses, trackedRefunds,
     plannedInstallments, planningMonths, planningMonthOptions, planningMaxDate,
     expenseCategories, paceChartPoints, canCompare, balanceHistory, balanceChartPoint, transactionSource, transactionInstitution,
   };

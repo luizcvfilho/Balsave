@@ -22,6 +22,8 @@ import { useFinancialReports } from "../../data/financial-reports";
 import { bankBalanceImpact, isIncoming, matchesTransactionTags, type Transaction, transactionCategory, transactionCategoryKey, transactionKindLabels, transactionTotals } from "../../lib/finance";
 import { formatDate, formatMoney, formatNumericDate, formatSignedMoney } from "../../lib/format";
 import { optionValue, optionValues, reportHref } from "../../lib/report-links";
+import Link from "next/link";
+import { ManualMovementAction } from "./manual-movement-controls";
 import styles from "./transactions-page.module.css";
 
 export function TransactionsPage() {
@@ -68,6 +70,7 @@ export function TransactionsPage() {
       dashboardMonth={dashboardMonth} dashboardTags={tagFilter.query}
       controls={!refunds && !receivables && (
         <div className="report-filters report-heading-filters">
+          <ManualMovementAction />
           <PeriodFields period={period} update={update} compact />
           <TagFilter tags={tagFilter.tags} selected={tagFilter.selected} update={update} />
         </div>
@@ -88,17 +91,18 @@ function TransactionLedger({ period, search, setSearch, tagFilter }: {
   tagFilter: ReturnType<typeof useTagFilter>;
 }) {
   const { params, href, update } = useReportQuery();
-  const { live, accounts, cards, investments, reportedTransactions, receivableCredits, transactionInstitution } = useFinancialReports();
+  const { live, accounts, cards, archivedAccounts, archivedCards, investments, reportedTransactions, receivableCredits, transactionInstitution } = useFinancialReports();
   const annotations = useReceiptAnnotations(!live);
   const ledgerCategoryOptions = useCategoryOptions(true);
   const typeOptions = live ? kindOptions : kindOptions.filter(option => option.value !== "credit");
   const types = optionValues(params, "tipo", typeOptions);
   const categories = optionValues(params, "categoria", ledgerCategoryOptions);
   const order = optionValue(params.get("ordem"), orderOptions.map(option => option.value), "recent");
-  const bankOptions = [...new Set([...accounts, ...cards, ...investments].map(source => source.bank))]
+  const allCards = [...cards, ...archivedCards];
+  const bankOptions = [...new Set([...accounts, ...archivedAccounts, ...allCards, ...investments].map(source => source.bank))]
     .sort((a, b) => a.localeCompare(b, "pt-BR")).map(bank => ({ value: bank, label: bank }));
   const banks = optionValues(params, "banco", bankOptions);
-  const cardOptions = cards.filter(card => !banks.size || banks.has(card.bank))
+  const cardOptions = allCards.filter(card => !banks.size || banks.has(card.bank))
     .map(card => ({ value: card.id, label: cardLabel(card) }));
   const cardIds = optionValues(params, "cartao", cardOptions);
   const tagNames = new Map(tagFilter.tags.map(tag => [tag.id, tag.name]));
@@ -140,7 +144,7 @@ function TransactionLedger({ period, search, setSearch, tagFilter }: {
         <ReportMultiSelect label="Banco" placeholder="Todos os bancos" selectionLabel="Bancos"
           selected={banks} options={bankOptions} onChange={values => update({
             banco: values,
-            cartao: cards.filter(card => cardIds.has(card.id) && (!values.length || values.includes(card.bank))).map(card => card.id),
+            cartao: allCards.filter(card => cardIds.has(card.id) && (!values.length || values.includes(card.bank))).map(card => card.id),
           })} />
         <ReportMultiSelect label="Cartão" placeholder={cardOptions.length ? "Todos os cartões" : "Sem cartões"}
           selectionLabel="Cartões" selected={cardIds} options={cardOptions} onChange={values => update({ cartao: values })} />
@@ -169,7 +173,7 @@ function TransactionLedger({ period, search, setSearch, tagFilter }: {
             rows={rows}
             balanceScope="consolidated"
             getHref={id => href({ lancamento: id })}
-            renderCategory={live ? transaction => transaction.kind === "expense" ? <CategorySelector transaction={transaction} /> : <CategoryChip categoryKey={transactionCategoryKey(transaction)} label={transactionCategory(transaction)} /> : undefined}
+            renderCategory={live ? transaction => transaction.kind === "expense" && !transaction.manualId ? <CategorySelector transaction={transaction} /> : <CategoryChip categoryKey={transactionCategoryKey(transaction)} label={transactionCategory(transaction)} /> : undefined}
             renderTags={live ? transaction => transaction.tagIds !== undefined ? <TagSelector transaction={transaction} /> : null : undefined}
           />
         </div>
@@ -203,9 +207,13 @@ function TransactionDetail({ transaction }: { transaction: Transaction }) {
           </span> }] : []),
         ]} />
         <TransactionReconciliation transaction={transaction} />
+        {transaction.manualId && <div className="report-filters">
+          <ManualMovementAction transaction={transaction} />
+          {transaction.counterpartId && <Link className="report-link report-action" href={href({ lancamento: transaction.counterpartId })}>Ver a outra ponta da transferência</Link>}
+        </div>}
       </SectionCard>
-      {transaction.kind === "expense" && <CategoryEditor transaction={transaction} />}
-      {live && <ReceivableDetail transaction={transaction} />}
+      {transaction.kind === "expense" && !transaction.manualId && <CategoryEditor transaction={transaction} />}
+      {live && !transaction.manualId && <ReceivableDetail transaction={transaction} />}
       {live && transaction.tagIds !== undefined && (
         <SectionCard id="etiquetas-lancamento" title="Etiquetas">
           <TagEditor entryId={transaction.id} tagIds={transaction.tagIds} tags={tags} />

@@ -34,6 +34,9 @@ export async function FinancialPage({ children, showDemoWhenSignedOut = false, s
   const response = await financialRequest("snapshot");
   if (response?.ok) {
     const result: { connected: false } | { connected: true; data: FinancialData } = await response.json();
+    if (result.connected && result.data.manualLedgerAvailable) {
+      return <FinancialReportsProvider data={result.data} live>{children}</FinancialReportsProvider>;
+    }
     const hasSavedReceivables = result.connected && showSavedReceivablesWhenUnavailable && Boolean(result.data.receivableGroups?.length);
     if (!result.connected || (!result.data.connectionCount && !hasSavedReceivables)) {
       return (

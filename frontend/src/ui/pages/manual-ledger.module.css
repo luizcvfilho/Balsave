@@ -1,0 +1,21 @@
+.primary {
+  background: var(--green-soft);
+  color: var(--green);
+  border-color: var(--green-border);
+}
+
+.danger { background: var(--red-soft); color: var(--red); border-color: var(--red); }
+.danger:hover { border-color: var(--red); }
+
+.fieldset { min-inline-size: 0; border: 0; padding: 0; margin: 0; }
+.fieldset > * + * { margin-top: 16px; }
+.fields { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
+.full { grid-column: 1 / -1; }
+.choices { display: grid; gap: 12px; }
+.choices > * { text-align: left; text-decoration: none; display: grid; gap: 3px; }
+.choices small, .origin { color: var(--muted); font-weight: 400; font-size: .8125rem; }
+.error { color: var(--negative); margin-bottom: 12px; }
+
+@media (max-width: 520px) {
+  .fields { grid-template-columns: minmax(0, 1fr); }
+}
