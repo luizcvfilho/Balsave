@@ -16,7 +16,7 @@ class LedgerError(ValueError):
 
 
 ACCOUNT_FIELDS = "id, name, kind, institution, opening_balance_cents, opening_balance_on, limit_cents, last_four, archived_at IS NOT NULL, closing_day, due_day, payment_account_id"
-ENTRY_FIELDS = "id, account_id, category_id, occurred_on, description, (amount * 100)::bigint, direction, kind, manual_counterpart_of, invoice_due_on"
+ENTRY_FIELDS = "id, account_id, category_id, occurred_on, description, (amount * 100)::bigint, direction, kind, manual_counterpart_of, invoice_due_on, category_unclassified"
 
 
 def lock_owner(connection, owner: UUID, *, read_only: bool = False) -> None:
@@ -262,8 +262,10 @@ def save_movement(connection, owner: UUID, entry_id: UUID, *, create: bool, kind
     else:
         connection.execute(
             """UPDATE balsave.transactions SET account_id = %s, category_id = %s, occurred_on = %s,
+                category_unclassified = CASE WHEN category_id IS DISTINCT FROM %s THEN false ELSE category_unclassified END,
                 description = %s, amount = %s::numeric / 100, direction = %s, invoice_due_on = %s, updated_at = CURRENT_TIMESTAMP
-            WHERE user_id = %s AND id = %s""", (*movement, owner, entry_id),
+            WHERE user_id = %s AND id = %s""", (account_id, category_id, occurred_on, category_id, description,
+                                                 amount_cents, direction, invoice_due, owner, entry_id),
         )
     if destination:
         connection.execute(

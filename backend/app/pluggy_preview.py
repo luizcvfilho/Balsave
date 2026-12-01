@@ -222,15 +222,7 @@ def empty_owner_snapshot(connection, owner: UUID, connection_count: int) -> dict
 
 def include_manual_ledger(connection, owner: UUID, data: dict) -> dict:
     manual = manual_store.read(connection, owner, date.fromisoformat(data["asOf"]))
-    categories = {category["id"]: category for category in data["categories"]}
-    for entry in manual["transactions"]:
-        if entry["kind"] == "expense":
-            category = categories.get(entry.pop("_localCategoryId"))
-            if category:
-                entry.update(category=category["name"], categoryId=category["id"],
-                             categoryKey=category["code"] or f"custom:{category['id']}", categorySource="manual")
-            else:
-                entry.update(category="Sem categoria", categoryId=None, categoryKey="uncategorized", categorySource="unclassified")
+    apply_categories(manual, data["categories"], {}, data["categoryRules"])
 
     return {**data, **manual, "manualLedgerAvailable": True,
             "accounts": [*data["accounts"], *manual["accounts"]],

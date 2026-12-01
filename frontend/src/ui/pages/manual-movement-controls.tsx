@@ -52,7 +52,7 @@ function MovementForm({ title, id, transaction, defaults, onClose }: {
   const bankOptions = accounts.filter(account => account.manual).map(({ id, name }) => ({ id, name }));
   const cardOptions = cards.filter(card => card.manual).map(card => ({ id: card.id, name: cardLabel(card) }));
   const sources = kind === "expense" ? [...bankOptions, ...cardOptions] : bankOptions;
-  const currentCategory = transaction?.kind === "expense" ? transaction.categoryId : undefined;
+  const currentCategory = transaction?.kind === "expense" && transaction.categorySource === "manual" ? transaction.categoryId : undefined;
   const cardPayment = kind === "transfer" && cardOptions.some(card => card.id === destinationId);
   const fixedCard = !transaction && defaults.kind === "expense" && cardOptions.find(card => card.id === defaults.account);
   const fixedDestination = !transaction && defaults.kind === "transfer" && cardOptions.find(card => card.id === defaults.destination);
@@ -102,7 +102,7 @@ function MovementForm({ title, id, transaction, defaults, onClose }: {
         defaultValue={transaction?.name ?? defaults.description} required /></label>
       {kind === "expense" && <label className="report-field">Categoria (opcional)
         <select name="categoryId" defaultValue={currentCategory ?? ""}>
-          <option value="">Sem categoria</option>
+          <option value="">Usar classificação automática</option>
           {categories.filter(category => (!category.archived && category.code !== "uncategorized") || category.id === currentCategory)
             .map(category => <option key={category.id} value={category.id}>{category.name}</option>)}
         </select>

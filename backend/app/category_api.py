@@ -1,13 +1,14 @@
 """Authenticated local category preferences, independent of provider write APIs."""
 
 import re
+from datetime import datetime
 from uuid import UUID
 
 import psycopg
 from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel, ConfigDict, Field, StrictBool, field_validator, model_validator
 
-from app import auth, category_rule_store, category_store, database, pluggy
+from app import auth, category_rule_store, category_store, database, manual_store, pluggy
 from app import pluggy_preview as preview
 
 
@@ -41,7 +42,7 @@ class CategoryDelete(BaseModel):
 
 class TransactionCategory(BaseModel):
     model_config = ConfigDict(extra="forbid")
-    entryId: str = Field(pattern=r"^[0-9a-f-]{36}\.[0-9a-f-]{36}$")
+    entryId: str = Field(pattern=r"^[0-9a-f-]{36}(\.[0-9a-f-]{36})?$")
     categoryId: UUID | None
     unclassified: StrictBool = False
 
@@ -91,6 +92,8 @@ def categories(owner: UUID = Depends(auth.require_user)):
             rows = category_store.ensure_default_categories(connection, owner)
             rules = category_rule_store.list_rules(connection, owner)
             options = account_options(owner, items)
+            local = manual_store.read(connection, owner, datetime.now(preview.REPORT_TIMEZONE).date())
+            options.extend({"id": row["id"], "label": row["name"]} for row in [*local["accounts"], *local["cards"]])
     except (KeyError, psycopg.Error):
         raise HTTPException(status_code=503, detail="Could not load categories") from None
     return preview.response({"categories": rows, "categoryRules": rules, "categoryAccounts": options})
@@ -159,6 +162,20 @@ def transaction_category(payload: TransactionCategory, owner: UUID = Depends(aut
     try:
         items = preview.owner_items(owner)
         with preview.owner_snapshot_lock(owner), database.connect() as connection:
+            if "." not in payload.entryId:
+                category_store.lock_owner(connection, owner)
+                manual_store.lock_owner(connection, owner)
+                entry = manual_store.get_entry(connection, owner, UUID(payload.entryId))
+                if entry is None or entry.kind != "expense":
+                    raise HTTPException(status_code=404, detail="The transaction is unavailable for this owner")
+                if payload.categoryId and not connection.execute(
+                    "SELECT 1 FROM balsave.categories WHERE user_id = %s AND id = %s AND archived_at IS NULL",
+                    (owner, payload.categoryId),
+                ).fetchone():
+                    raise category_store.CategoryNotFound
+                connection.execute("""UPDATE balsave.transactions SET category_id = %s, category_unclassified = %s
+                    WHERE user_id = %s AND id = %s""", (payload.categoryId, payload.unclassified, owner, entry.id))
+                return preview.response({"saved": True})
             if not items:
                 raise HTTPException(status_code=404, detail="The transaction is unavailable for this owner")
             data = preview.owner_snapshot(owner, items, connection)

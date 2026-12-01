@@ -57,6 +57,7 @@ class ManualLedgerTests(TestCase):
 
     def clean_users(self):
         with psycopg.connect(DATABASE_URL) as connection:
+            connection.execute("DELETE FROM balsave.category_rules WHERE user_id = ANY(%s)", (self.users,))
             connection.execute("DELETE FROM balsave.transactions WHERE user_id = ANY(%s)", (self.users,))
             connection.execute("DELETE FROM balsave.accounts WHERE user_id = ANY(%s)", (self.users,))
             connection.execute("DELETE FROM balsave.pluggy_connections WHERE user_id = ANY(%s)", (self.users,))
@@ -156,6 +157,39 @@ class ManualLedgerTests(TestCase):
         self.assertTrue(data["manualLedgerAvailable"])
         self.assertEqual(data["failedConnections"], 1)
         self.assertEqual(data["accounts"][0]["id"], account)
+
+    def test_manual_category_rules_choices_and_owner_isolation(self):
+        bank = self.account("Conta", 10_000)
+        transaction = self.save("manual-movement", self.movement(bank, "expense", 500))
+        entry = self.snapshot()["transactions"][0]
+        self.assertEqual((entry["categoryKey"], entry["categorySource"]), ("uncategorized", "unclassified"))
+        _, category = self.request("category-create", {"name": "Mercado"})
+        category_id = category["category"]["id"]
+        _, foreign = self.request("category-create", {"name": "Outra"}, self.other_token)
+        self.assertEqual(self.request("transaction-category", {"entryId": transaction, "categoryId": foreign["category"]["id"]})[0], 404)
+        self.assertEqual(self.request("transaction-category", {"entryId": transaction, "categoryId": category_id}, self.other_token)[0], 404)
+        draft = {"categoryId": category_id, "description": "Test movement", "accountId": bank, "applyToHistory": True}
+        status, result = self.request("category-rule-preview", draft)
+        self.assertEqual(status, 200, result)
+        self.assertEqual(result["preview"]["affectedCount"], 1)
+        status, result = self.request("category-rule-save", {**draft, "previewFingerprint": result["preview"]["fingerprint"]})
+        self.assertEqual(status, 200, result)
+        entry = self.snapshot()["transactions"][0]
+        self.assertEqual((entry["category"], entry["categorySource"]), ("Mercado", "rule"))
+        self.assertEqual(self.request("transaction-category", {"entryId": transaction, "categoryId": category_id})[0], 200)
+        self.assertEqual(self.snapshot()["transactions"][0]["categorySource"], "manual")
+        _, preview = self.request("category-rule-preview", draft)
+        self.assertEqual(preview["preview"]["manualCount"], 1)
+        self.request("category-update", {"categoryId": category_id, "name": "Alimentos", "archived": True})
+        entry = self.snapshot()["transactions"][0]
+        self.assertEqual((entry["category"], entry["amountCents"], entry["kind"]), ("Alimentos", 500, "expense"))
+        self.assertEqual(self.snapshot()["accounts"][0]["balanceCents"], 9_500)
+        self.request("category-update", {"categoryId": category_id, "archived": False})
+        self.request("transaction-category", {"entryId": transaction, "categoryId": None, "unclassified": True})
+        self.assertEqual(self.snapshot()["transactions"][0]["categorySource"], "manual")
+        self.assertEqual(self.snapshot()["transactions"][0]["categoryKey"], "uncategorized")
+        self.request("transaction-category", {"entryId": transaction, "categoryId": None})
+        self.assertEqual(self.snapshot()["transactions"][0]["categorySource"], "rule")
 
     def test_removing_an_archived_card_removes_both_payment_legs_and_reactivates_the_bank(self):
         bank = self.account("Conta de pagamento", 3_000)

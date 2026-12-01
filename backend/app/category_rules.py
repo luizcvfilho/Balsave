@@ -141,7 +141,8 @@ def preview_rule(
         if original.get("categorySource") == "manual" and rule_matches(entry, candidate):
             manual.append(entry["id"])
     fields = ("id", "date", "kind", "name", "accountId", "cardId", "amountCents", "categoryKey",
-              "providerCategoryId", "providerCategoryName", "providerCategoryLabel", "_automaticCategory")
+              "providerCategoryId", "providerCategoryName", "providerCategoryLabel", "_automaticCategory",
+              "_localCategoryId", "_localUnclassified", "categorySource")
     state = {
         "candidate": candidate,
         "categories": sorted(categories, key=lambda category: category["id"]),

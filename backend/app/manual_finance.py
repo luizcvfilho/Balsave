@@ -35,6 +35,7 @@ class Entry:
     kind: str
     counterpart_of: UUID | None
     invoice_due_on: date | None
+    category_unclassified: bool = False
 
     @property
     def signed_cents(self) -> int:
@@ -109,6 +110,11 @@ def project(accounts: list[Account], entries: list[Entry], as_of: date) -> dict:
                        "balanceImpactCents": entry.signed_cents if source == "accountId" else 0}
         if entry.kind == "expense":
             transaction["_localCategoryId"] = str(entry.category_id) if entry.category_id else None
+            transaction["_localUnclassified"] = entry.category_unclassified
+            transaction["category"] = "Sem categoria"
+            transaction["categoryKey"] = "uncategorized"
+            transaction["categorySource"] = "unclassified"
+            transaction["categoryNeedsReview"] = False
         if entry.kind == "transfer":
             counterpart = transfers.get(entry.counterpart_of) if entry.counterpart_of else counterpart_by_debit.get(entry.id)
             transaction["direction"] = "in" if entry.direction == "credit" else "out"

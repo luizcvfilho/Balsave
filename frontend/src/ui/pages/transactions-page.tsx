@@ -173,7 +173,7 @@ function TransactionLedger({ period, search, setSearch, tagFilter }: {
             rows={rows}
             balanceScope="consolidated"
             getHref={id => href({ lancamento: id })}
-            renderCategory={live ? transaction => transaction.kind === "expense" && !transaction.manualId ? <CategorySelector transaction={transaction} /> : <CategoryChip categoryKey={transactionCategoryKey(transaction)} label={transactionCategory(transaction)} /> : undefined}
+            renderCategory={live ? transaction => transaction.kind === "expense" ? <CategorySelector transaction={transaction} /> : <CategoryChip categoryKey={transactionCategoryKey(transaction)} label={transactionCategory(transaction)} /> : undefined}
             renderTags={live ? transaction => transaction.tagIds !== undefined ? <TagSelector transaction={transaction} /> : null : undefined}
           />
         </div>
@@ -212,7 +212,7 @@ function TransactionDetail({ transaction }: { transaction: Transaction }) {
           {transaction.counterpartId && <Link className="report-link report-action" href={href({ lancamento: transaction.counterpartId })}>Ver a outra ponta da transferência</Link>}
         </div>}
       </SectionCard>
-      {transaction.kind === "expense" && !transaction.manualId && <CategoryEditor transaction={transaction} />}
+      {transaction.kind === "expense" && <CategoryEditor transaction={transaction} />}
       {live && !transaction.manualId && <ReceivableDetail transaction={transaction} />}
       {live && transaction.tagIds !== undefined && (
         <SectionCard id="etiquetas-lancamento" title="Etiquetas">

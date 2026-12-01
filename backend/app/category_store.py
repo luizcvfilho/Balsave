@@ -211,7 +211,7 @@ def delete_category(
             (owner, rule_entries),
         )
     connection.execute("DELETE FROM balsave.category_rules WHERE user_id = %s AND category_id = %s", (owner, category_id))
-    connection.execute("UPDATE balsave.transactions SET category_id = NULL WHERE user_id = %s AND category_id = %s", (owner, category_id))
+    connection.execute("UPDATE balsave.transactions SET category_id = NULL, category_unclassified = true WHERE user_id = %s AND category_id = %s", (owner, category_id))
     connection.execute("DELETE FROM balsave.categories WHERE user_id = %s AND id = %s", (owner, category_id))
 
 
