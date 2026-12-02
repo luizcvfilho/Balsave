@@ -36,6 +36,8 @@ Migration `0014` records prior local category IDs when an owner changes an impor
 
 Migration `0016` records an explicit choice to leave a manual expense uncategorized. Manual expenses use the same category rules and priority as imported expenses. An explicit category or explicit removal takes precedence, followed by a matching personal rule. Imported expenses fall back to their Pluggy classification, while manual expenses fall back to “Sem categoria”. Restoring automatic classification clears the explicit choice. Renaming a category updates its display in historical reports. Archiving retains explicit choices and prevents new assignments, while rules retain the existing archive-date policy. Deleting a category leaves affected manual expenses explicitly uncategorized.
 
+Migration `0017` supports manual transaction IDs in tag assignments. Manual expenses and income can be linked to reimbursement plans and credits, including imported records when their connection is available. Manual edits serialize with reimbursement changes and reject values or dates that invalidate saved links. Removing a manual account also removes tags and reimbursement links for its deleted entries.
+
 ## Manual ledger
 
 “Contas” and “Cartões” let signed-in users choose “Cadastrar manualmente” or “Conectar via Open Finance”. “Lançamentos” and account or card details accept local movements. The owner can edit them, including both sides of a transfer from either detail. Manual purchases can use an owned category. Accounts with a zero balance and cards with no outstanding balance retain statements when archived. An active card's payment account must first be changed or cleared before that account can be archived.

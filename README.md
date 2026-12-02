@@ -97,6 +97,8 @@ Sign in and open “Contas” → “Adicionar conta” or “Contas” → “C
 
 Open “Extrato” → “Lançamentos” and select “Novo lançamento” to record an expense, income, or transfer. Use “Registrar pagamento” on a manual card's invoice to record a transfer from a manual bank account. Use “Arquivar conta” or “Arquivar cartão” when the balance is settled. Statements remain available in “Contas arquivadas” and “Cartões arquivados”.
 
+Assign personal tags from “Lançamentos” or a transaction's details. Open a manual expense to define expected reimbursements and link an income to it. Spending reports account for linked receipts, while statements retain the original expense and income amounts.
+
 Use “Remover conta” or “Remover cartão” in the details of a manual record to permanently delete it and its entries. Confirm the removal after reviewing the effects on linked transfers and card payments.
 
 ## Compare purchase options

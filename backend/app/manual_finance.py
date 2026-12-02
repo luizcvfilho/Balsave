@@ -108,6 +108,8 @@ def project(accounts: list[Account], entries: list[Entry], as_of: date) -> dict:
                        source: str(account.id), "date": entry.occurred_on.isoformat(), "name": entry.description,
                        "kind": entry.kind, "amountCents": entry.amount_cents,
                        "balanceImpactCents": entry.signed_cents if source == "accountId" else 0}
+        if entry.kind in ("expense", "income"):
+            transaction["receivableEligible"] = True
         if entry.kind == "expense":
             transaction["_localCategoryId"] = str(entry.category_id) if entry.category_id else None
             transaction["_localUnclassified"] = entry.category_unclassified

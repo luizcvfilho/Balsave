@@ -61,6 +61,17 @@ test("shows a manual transfer in each statement without counting it as income or
   expect(categoryBreakdown(spendingByMonth([purchase, outgoing, incoming], "2026-11-08"), "2026-11").totalCents).toBe(2001);
 });
 
+test("applies linked manual reimbursements to spending while retaining the income", () => {
+  const expense = { id: "expense", manualId: "expense", name: "Lunch", kind: "expense", date: "2026-11-02",
+    amountCents: 10001, receivableEligible: true, tagIds: ["trip"] } as const;
+  const income = { id: "income", manualId: "income", name: "Reimbursement", kind: "income", date: "2026-11-03",
+    amountCents: 4001, receivableEligible: true } as const;
+  const groups = [{ expenseId: "expense", expectations: [], receipts: [{ creditId: "income", expectationId: null, amountCents: 4001 }] }];
+  expect(expensesWithRefunds([expense, income], "2026-11-03", groups, true)[0].netCents).toBe(6000);
+  expect(categoryBreakdown(spendingByMonth([expense, income], "2026-11-03", new Set(["trip"]), groups, true), "2026-11").totalCents).toBe(6000);
+  expect(transactionTotals([expense, income]).incomingCents).toBe(4001);
+});
+
 test("keeps individual bank movements and removes paired transfers from consolidated month-end changes", () => {
   const sent = {
     id: "sent", name: "Pix sent", kind: "transfer", direction: "out", internalTransfer: "account", reconciliation: "automatic",

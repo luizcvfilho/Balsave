@@ -52,7 +52,7 @@ export function ReceivablesList({ transactionHref }: { transactionHref: (id: str
       <ReceivableLinkEditor expenses={[]} credits={credits.filter(credit => credit.id === item.creditId)} expectationsByExpense={expectationsByExpense} initial={{ expenseId: group.expenseId, creditId: item.creditId, expectationId: item.expectationId, amountCents: item.amountCents }} />
       </div>)}
     </li>)}</ul> : <>
-      <p className="report-muted">Abra uma despesa importada para definir valores a receber ou vincular um crédito.</p>
+      <p className="report-muted">Abra uma despesa para definir valores a receber ou vincular um crédito.</p>
       <Link href="/lancamentos" className="report-link report-action">Ver lançamentos</Link>
     </>}
   </SectionCard>;

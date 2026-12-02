@@ -3,7 +3,7 @@
 from datetime import date
 from uuid import UUID
 
-from app import category_store, manual_finance
+from app import category_store, manual_finance, receivable_store
 from app.financial_snapshot import MAX_CENTS
 from app.manual_finance import Account, Entry
 
@@ -153,6 +153,7 @@ def archive_account(connection, owner: UUID, account_id: UUID, *, archived: bool
 
 
 def remove_account(connection, owner: UUID, account_id: UUID) -> None:
+    receivable_store.lock(connection, owner)
     lock_owner(connection, owner)
     if get_account(connection, owner, account_id) is None:
         raise LedgerError("account_unavailable", 404)
@@ -174,6 +175,11 @@ def remove_account(connection, owner: UUID, account_id: UUID) -> None:
         raise LedgerError("account_imported_movement")
     if entries:
         ids = [entry_id for entry_id, _, _ in entries]
+        references = [str(entry_id) for entry_id in ids]
+        connection.execute("DELETE FROM balsave.transaction_tags WHERE user_id = %s AND entry_id = ANY(%s)", (owner, references))
+        connection.execute("DELETE FROM balsave.receivable_receipts WHERE user_id = %s AND (expense_id = ANY(%s) OR credit_id = ANY(%s))",
+                           (owner, references, references))
+        connection.execute("DELETE FROM balsave.receivable_expectations WHERE user_id = %s AND expense_id = ANY(%s)", (owner, references))
         connection.execute("""DELETE FROM balsave.refunds WHERE user_id = %s
             AND (expense_transaction_id = ANY(%s) OR refund_transaction_id = ANY(%s))""", (owner, ids, ids))
         connection.execute("DELETE FROM balsave.transactions WHERE user_id = %s AND id = ANY(%s)", (owner, ids))
@@ -199,6 +205,7 @@ def save_movement(connection, owner: UUID, entry_id: UUID, *, create: bool, kind
                   destination_id: UUID | None, category_id: UUID | None, occurred_on: date,
                   description: str, amount_cents: int) -> None:
     # Acquisition order matches snapshot reads and serializes category archival with assignments.
+    receivable_store.lock(connection, owner)
     category_store.lock_owner(connection, owner)
     lock_owner(connection, owner)
     existing = get_entry(connection, owner, entry_id)
@@ -219,6 +226,22 @@ def save_movement(connection, owner: UUID, entry_id: UUID, *, create: bool, kind
             raise LedgerError("movement_unavailable", 404)
         if existing.kind != kind:
             raise LedgerError("movement_kind_conflict")
+        if kind in ("expense", "income"):
+            reference = str(entry_id)
+            planned, = connection.execute("SELECT COALESCE(sum(amount_cents), 0) FROM balsave.receivable_expectations WHERE user_id = %s AND expense_id = %s", (owner, reference)).fetchone()
+            linked = connection.execute("""SELECT expense_id, credit_id, amount_cents FROM balsave.receivable_receipts
+                WHERE user_id = %s AND (expense_id = %s OR credit_id = %s)""", (owner, reference, reference)).fetchall()
+            if planned > amount_cents or any(credit == reference and amount > amount_cents for _, credit, amount in linked):
+                raise LedgerError("movement_has_receivables")
+            for expense, credit, _ in linked:
+                other_id = credit if expense == reference else expense
+                if "." in other_id and occurred_on != existing.occurred_on:
+                    raise LedgerError("movement_has_receivables")
+                if "." not in other_id:
+                    other = get_entry(connection, owner, UUID(other_id))
+                    if other and ((expense == reference and occurred_on > other.occurred_on)
+                                  or (credit == reference and occurred_on < other.occurred_on)):
+                        raise LedgerError("movement_has_receivables")
         active_account(connection, owner, existing.account_id)
         if kind == "transfer":
             counterpart = connection.execute(

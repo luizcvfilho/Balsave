@@ -213,7 +213,7 @@ function TransactionDetail({ transaction }: { transaction: Transaction }) {
         </div>}
       </SectionCard>
       {transaction.kind === "expense" && <CategoryEditor transaction={transaction} />}
-      {live && !transaction.manualId && <ReceivableDetail transaction={transaction} />}
+      {live && <ReceivableDetail transaction={transaction} />}
       {live && transaction.tagIds !== undefined && (
         <SectionCard id="etiquetas-lancamento" title="Etiquetas">
           <TagEditor entryId={transaction.id} tagIds={transaction.tagIds} tags={tags} />

@@ -57,6 +57,10 @@ class ManualLedgerTests(TestCase):
 
     def clean_users(self):
         with psycopg.connect(DATABASE_URL) as connection:
+            connection.execute("DELETE FROM balsave.receivable_receipts WHERE user_id = ANY(%s)", (self.users,))
+            connection.execute("DELETE FROM balsave.receivable_expectations WHERE user_id = ANY(%s)", (self.users,))
+            connection.execute("DELETE FROM balsave.transaction_tags WHERE user_id = ANY(%s)", (self.users,))
+            connection.execute("DELETE FROM balsave.tags WHERE user_id = ANY(%s)", (self.users,))
             connection.execute("DELETE FROM balsave.category_rules WHERE user_id = ANY(%s)", (self.users,))
             connection.execute("DELETE FROM balsave.transactions WHERE user_id = ANY(%s)", (self.users,))
             connection.execute("DELETE FROM balsave.accounts WHERE user_id = ANY(%s)", (self.users,))
@@ -190,6 +194,34 @@ class ManualLedgerTests(TestCase):
         self.assertEqual(self.snapshot()["transactions"][0]["categoryKey"], "uncategorized")
         self.request("transaction-category", {"entryId": transaction, "categoryId": None})
         self.assertEqual(self.snapshot()["transactions"][0]["categorySource"], "rule")
+
+    def test_manual_tags_receivable_and_removal(self):
+        bank = self.account("Conta", 10_000)
+        expense = self.movement(bank, "expense", 2_000, "2024-01-02")
+        income = self.movement(bank, "income", 800, "2024-01-03")
+        self.save("manual-movement", expense)
+        self.save("manual-movement", income)
+        _, result = self.request("tag-create", {"name": "Viagem"})
+        tag_id = result["tag"]["id"]
+        self.assertEqual(self.request("transaction-tags", {"entryId": expense["id"], "tagIds": [tag_id]})[0], 200)
+        self.assertEqual(self.request("transaction-tags", {"entryId": expense["id"], "tagIds": [tag_id]}, self.other_token)[0], 404)
+        expectation = str(uuid4())
+        plan = {"expenseId": expense["id"], "expectations": [{"id": expectation, "name": "Ana", "amountCents": 800}]}
+        self.assertEqual(self.request("receivable-plan", plan)[0], 200)
+        link = {"expenseId": expense["id"], "creditId": income["id"], "expectationId": expectation, "amountCents": 800}
+        self.assertEqual(self.request("receivable-link", link, self.other_token)[0], 404)
+        self.assertEqual(self.request("receivable-link", link)[0], 200)
+        data = self.snapshot()
+        entries = {entry["id"]: entry for entry in data["transactions"]}
+        self.assertEqual(entries[expense["id"]]["tagIds"], [tag_id])
+        self.assertEqual(entries[income["id"]]["kind"], "income")
+        self.assertTrue(entries[income["id"]]["receivableEligible"])
+        self.assertEqual(data["receivableGroups"][0]["receipts"][0]["amountCents"], 800)
+        self.assertEqual(self.request("manual-movement", {**income, "create": False, "amountCents": 100})[0], 409)
+        self.assertEqual(self.request("manual-movement", {**income, "create": False, "occurredOn": "2024-01-01"})[0], 409)
+        self.save("manual-account-remove", {"id": bank})
+        self.assertEqual(self.snapshot()["receivableGroups"], [])
+        self.assertEqual(self.request("tags")[1]["usageByTag"][tag_id], 0)
 
     def test_removing_an_archived_card_removes_both_payment_legs_and_reactivates_the_bank(self):
         bank = self.account("Conta de pagamento", 3_000)

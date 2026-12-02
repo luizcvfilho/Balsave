@@ -223,6 +223,7 @@ def empty_owner_snapshot(connection, owner: UUID, connection_count: int) -> dict
 def include_manual_ledger(connection, owner: UUID, data: dict) -> dict:
     manual = manual_store.read(connection, owner, date.fromisoformat(data["asOf"]))
     apply_categories(manual, data["categories"], {}, data["categoryRules"])
+    tag_store.apply_tags(connection, owner, manual)
 
     return {**data, **manual, "manualLedgerAvailable": True,
             "accounts": [*data["accounts"], *manual["accounts"]],

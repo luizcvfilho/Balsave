@@ -6,7 +6,7 @@ import psycopg
 from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel, ConfigDict, Field, StrictBool, field_validator
 
-from app import auth, database, pluggy, pluggy_preview as preview, tag_store
+from app import auth, database, manual_store, pluggy, pluggy_preview as preview, tag_store
 from app.category_api import CategoryInput, TransactionCategory
 
 router = APIRouter(prefix="/_internal/pluggy", include_in_schema=False)
@@ -23,7 +23,7 @@ class TagDelete(BaseModel):
 
 class TransactionReference(BaseModel):
     model_config = ConfigDict(extra="forbid")
-    entryId: str = Field(pattern=r"^[0-9a-f-]{36}\.[0-9a-f-]{36}$")
+    entryId: str = Field(pattern=r"^[0-9a-f-]{36}(\.[0-9a-f-]{36})?$")
 
     @field_validator("entryId")
     @classmethod
@@ -100,17 +100,26 @@ def assign(payload: TransactionTags | TransactionTagChange, owner: UUID = Depend
     try:
         items = preview.owner_items(owner)
         with preview.owner_snapshot_lock(owner), database.connect() as connection:
-            if not items:
-                raise HTTPException(status_code=404, detail="The transaction is unavailable for this owner")
-            data = preview.owner_snapshot(owner, items, connection)
-            entry = next((entry for entry in data["transactions"] if entry["id"] == payload.entryId), None)
-            if entry is None:
-                if data.get("failedConnections") or data.get("failedInvestments"):
-                    raise HTTPException(status_code=503, detail="Could not verify the transaction's connection")
-                raise HTTPException(status_code=404, detail="The transaction is unavailable for this owner")
-            # Provider transaction IDs are composed of the position ID and provider record ID.
-            if not tag_store.imported_entry(entry):
-                raise HTTPException(status_code=404, detail="The transaction is unavailable for this owner")
+            if "." not in payload.entryId:
+                manual_store.lock_owner(connection, owner)
+                entry = connection.execute("""SELECT 1 FROM balsave.transactions AS entry
+                    JOIN balsave.accounts AS account ON (account.user_id, account.id) = (entry.user_id, entry.account_id)
+                    WHERE entry.user_id = %s AND entry.id = %s AND entry.external_id IS NULL
+                    AND account.provider IS NULL AND entry.status = 'posted' AND entry.currency = 'BRL'""",
+                    (owner, UUID(payload.entryId))).fetchone()
+                if not entry:
+                    raise HTTPException(status_code=404, detail="The transaction is unavailable for this owner")
+            else:
+                if not items:
+                    raise HTTPException(status_code=404, detail="The transaction is unavailable for this owner")
+                data = preview.owner_snapshot(owner, items, connection)
+                entry = next((entry for entry in data["transactions"] if entry["id"] == payload.entryId), None)
+                if entry is None:
+                    if data.get("failedConnections") or data.get("failedInvestments"):
+                        raise HTTPException(status_code=503, detail="Could not verify the transaction's connection")
+                    raise HTTPException(status_code=404, detail="The transaction is unavailable for this owner")
+                if not tag_store.imported_entry(entry):
+                    raise HTTPException(status_code=404, detail="The transaction is unavailable for this owner")
             if isinstance(payload, TransactionTagChange):
                 tag_store.set_assignment(connection, owner, payload.entryId, payload.tagId, payload.assigned)
             else:

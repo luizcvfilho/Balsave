@@ -20,6 +20,7 @@ const validationMessages: Record<string, string> = {
   opening_after_movement: "A data do saldo inicial deve ser igual ou anterior ao primeiro lançamento.",
   amount_out_of_range: "O valor ultrapassa o limite aceito.",
   create_conflict: "Este cadastro já foi salvo com outros dados. Atualize a página para conferir.",
+  movement_has_receivables: "A data ou o valor conflita com valores a receber vinculados. Revise os vínculos antes de salvar.",
 };
 
 const invalidInput = { ok: false, message: "Confira os dados e os valores informados." } as const;
