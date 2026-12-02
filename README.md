@@ -1,6 +1,6 @@
 # Balsave
 
-A personal finance web application in Brazilian Portuguese (pt-BR) that uses Brazilian reais (BRL). The dashboard supports a synthetic demo and individual accounts with Meu Pluggy connections.
+A personal finance web application in Brazilian Portuguese (pt-BR) that uses Brazilian reais (BRL). The dashboard supports a synthetic demo and private accounts with manual tracking and optional Meu Pluggy connections.
 
 ## Run locally
 
@@ -91,6 +91,16 @@ In the demo, “Extrato” → “A receber” shows pending, partial, and compl
 
 With a Meu Pluggy connection, open an imported expense in “Lançamentos” and select “Definir valores a receber”. Enter the payers and amounts, or use “Dividir igualmente” to split the expense and optionally include your own share. From “Extrato” → “A receber”, open the expense to link a posted credit and choose how much of the credit to use. You can also start from the credit using “Vincular a uma despesa”, including when no amount was planned. The spending reports use confirmed receipts to update the original month's net expense. Account statements keep the original transaction amounts and dates.
 
+## Track accounts and cards manually
+
+Sign in and open “Contas” → “Adicionar conta” or “Contas” → “Cartões” → “Adicionar cartão”, then choose “Cadastrar manualmente”. Enter the starting balance and its reference date for a bank account or wallet. For a card, enter the closing and due days and, optionally, its limit and payment account.
+
+Open “Extrato” → “Lançamentos” and select “Novo lançamento” to record an expense, income, or transfer. Use “Registrar pagamento” on a manual card's invoice to record a transfer from a manual bank account. Use “Arquivar conta” or “Arquivar cartão” when the balance is settled. Statements remain available in “Contas arquivadas” and “Cartões arquivados”.
+
+Assign personal tags from “Lançamentos” or a transaction's details. Open a manual expense to define expected reimbursements and link an income to it. Spending reports account for linked receipts, while statements retain the original expense and income amounts.
+
+Use “Remover conta” or “Remover cartão” in the details of a manual record to permanently delete it and its entries. Confirm the removal after reviewing the effects on linked transfers and card payments.
+
 ## Compare purchase options
 
 Open “Simulador” on desktop or “Simular” in the mobile navigation. Both strategies start with the same cash. “Saldo total” defaults to the consolidated bank balance when complete and usable. Select an individual bank balance or “Informar valor” to enter a custom amount. A blank manual entry uses the cash price. The purchase date is today in `America/Sao_Paulo`. If “Vencimento da primeira parcela” is blank, the simulation starts installments on the fifth day of the next month. Monthly installments keep the original due day and use the month's final day when it is shorter. Each scenario reports its nominal cost, invested balance at the final due date, and any extra cash needed at payment time.
@@ -105,7 +115,7 @@ The assumed net annual yield compounds over actual calendar days with a 365-day 
 
 Revision `0001` creates the `balsave` schema and its initial tables. Revision `0002` installs those same tables in databases that already applied the original, schema-only version of `0001`. Run `make migrate` to apply pending revisions.
 
-Open the [interactive database diagram](docs/database/schema.html) locally.
+Open the [interactive diagram of the initial database schema](docs/database/schema.html) locally. The [architecture notes](docs/architecture.md#manual-ledger) describe the manual ledger fields and relationships added in revision `0015`.
 
 | Table | Purpose |
 | --- | --- |
@@ -161,7 +171,7 @@ Run the `psql` command once `pg_isready` reports that the server is accepting co
 ## Connect your accounts with Meu Pluggy
 
 1. Enable private accounts as described above. Set `PLUGGY_CLIENT_ID` and `PLUGGY_CLIENT_SECRET` for your Pluggy application in the repository's local `.env`, then run `make up`. If needed, enable **MeuPluggy** in the application's connector settings. [Meu Pluggy setup](https://docs.pluggy.ai/pt/docs/guides/meu-pluggy-personal-use)
-2. Sign in to your Balsave account and select “Conectar bancos” → “Conectar com Meu Pluggy”. Sign in to Meu Pluggy and authorize access to the banks already connected there. Balsave captures the connection references returned by the widget. Select “Ver dados no painel” to see the available balances, card limits, and transactions through the report date.
+2. Sign in to your Balsave account and select “Contas” → “Conexões” → “Conectar com Meu Pluggy”. Sign in to Meu Pluggy and authorize access to the banks already connected there. Balsave captures the connection references returned by the widget. Select “Ver dados no painel” to see the available balances, card limits, and transactions through the report date.
 
 Pluggy API credentials stay in FastAPI, which reuses the application key until its refresh deadline. The widget receives a short-lived Connect Token scoped to the signed-in owner. Each owner can request up to eight Connect Tokens per 15-minute window across all their sessions. Connection references are stored by owner and survive restarts. Financial snapshots are fetched on demand and cached by owner and connection set for up to five minutes. [Pluggy authentication](https://docs.pluggy.ai/en/reference/authentication)
 

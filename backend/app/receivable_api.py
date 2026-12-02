@@ -9,7 +9,7 @@ from app import auth, database, pluggy, pluggy_preview as preview, receivable_st
 from app.category_api import CategoryInput, TransactionCategory
 
 router = APIRouter(prefix="/_internal/pluggy", include_in_schema=False)
-REFERENCE = r"^[0-9a-f-]{36}\.[0-9a-f-]{36}$"
+REFERENCE = r"^[0-9a-f-]{36}(\.[0-9a-f-]{36})?$"
 
 
 class Expectation(CategoryInput):
@@ -55,7 +55,7 @@ def available(data: dict, entry_id: str, kinds: tuple[str, ...]) -> dict:
         if data.get("failedConnections") or data.get("failedInvestments"):
             raise HTTPException(status_code=503, detail="Could not verify the transaction's connection")
         raise HTTPException(status_code=404, detail="The transaction is unavailable or ineligible")
-    if (not tag_store.imported_entry(entry) or not (entry.get("accountId") or entry.get("cardId"))
+    if (not (tag_store.imported_entry(entry) or entry.get("manualId")) or not (entry.get("accountId") or entry.get("cardId"))
             or entry.get("kind") not in kinds or not entry.get("receivableEligible") or entry.get("internalTransfer")):
         raise HTTPException(status_code=404, detail="The transaction is unavailable or ineligible")
     return entry
@@ -63,12 +63,16 @@ def available(data: dict, entry_id: str, kinds: tuple[str, ...]) -> dict:
 
 def snapshot(owner: UUID, connection) -> dict:
     items = preview.owner_items(owner)
-    if not items:
-        raise HTTPException(status_code=404, detail="The transaction is unavailable or ineligible")
-    preview.lock_reconciliation(connection, owner)
-    # Fresh reconciliation state prevents a different worker's confirmed transfer
-    # from being accepted based on an older cached snapshot.
-    return preview.load_owner_snapshot(owner, items, connection)
+    if items:
+        preview.lock_reconciliation(connection, owner)
+        # Reload provider reconciliation to reject a newly confirmed transfer.
+        try:
+            data = preview.load_owner_snapshot(owner, items, connection)
+        except pluggy.PluggyError:
+            data = preview.empty_owner_snapshot(connection, owner, len(items))
+    else:
+        data = preview.empty_owner_snapshot(connection, owner, 0)
+    return preview.include_manual_ledger(connection, owner, data)
 
 
 @router.post("/receivable-plan")

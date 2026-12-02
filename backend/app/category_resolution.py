@@ -51,9 +51,9 @@ def apply_categories(
         entry.setdefault("_automaticCategory", {field: entry[field] for field in CATEGORY_FIELDS if field in entry})
         entry.pop("categoryRuleId", None)
         entry_id = entry["id"]
-        assigned_id = assignments.get(entry_id)
+        assigned_id = assignments.get(entry_id, entry.get("_localCategoryId"))
         manual = by_id.get(assigned_id) if assigned_id is not None else None
-        if entry_id in assignments and assigned_id is None:
+        if (entry_id in assignments and assigned_id is None) or entry.get("_localUnclassified"):
             entry.update({
                 "category": CATEGORY_NAMES["uncategorized"], "categoryId": None, "categoryKey": "uncategorized",
                 "categorySource": "manual", "categoryNeedsReview": False,

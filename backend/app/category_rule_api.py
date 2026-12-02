@@ -51,7 +51,7 @@ class RuleUpdate(BaseModel):
 def _context(connection, owner: UUID, items: tuple[UUID, ...], draft: dict):
     # Serialize the full read/preview/write transaction with other preference
     # writers, including other backend processes.
-    category_store._lock_owner(connection, owner)
+    category_store.lock_owner(connection, owner)
     categories = category_store.ensure_default_categories(connection, owner)
     rules = category_rule_store.list_rules(connection, owner)
     assignments = category_store.assignments(connection, owner)
@@ -59,9 +59,10 @@ def _context(connection, owner: UUID, items: tuple[UUID, ...], draft: dict):
         raise HTTPException(status_code=404, detail="The rule is unavailable for this owner")
     if not any(row["id"] == draft["categoryId"] and not row["archived"] for row in categories):
         raise HTTPException(status_code=404, detail="The category is unavailable for new rules")
-    data = preview.owner_snapshot(owner, items, connection) if items else {"transactions": [], "cards": [], "accounts": []}
+    data = preview.owner_snapshot(owner, items, connection) if items else preview.empty_owner_snapshot(connection, owner, 0)
     if data.get("failedConnections") or data.get("failedInvestments"):
         raise HTTPException(status_code=503, detail="Rule preview requires all connected data to be available")
+    data = preview.include_manual_ledger(connection, owner, data)
     if draft.get("accountId") and not any(
         row["id"] == draft["accountId"] for row in [*data.get("accounts", []), *data.get("cards", [])]
     ):

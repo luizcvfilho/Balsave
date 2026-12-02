@@ -6,7 +6,7 @@ from uuid import UUID
 import psycopg
 
 from app.category_rules import DRAFT_ID, normalize_draft
-from app.category_store import CategoryNotFound, _lock_owner
+from app.category_store import CategoryNotFound, lock_owner
 
 
 RULE_COLUMNS = "id, category_id, description, match_type, account_id, priority, starts_on, enabled, created_at"
@@ -29,7 +29,7 @@ def list_rules(connection: psycopg.Connection, owner: UUID) -> list[dict]:
 
 def save_rule(connection: psycopg.Connection, owner: UUID, candidate: dict) -> dict:
     """Save a confirmed candidate after the service validates its live account scope."""
-    _lock_owner(connection, owner)
+    lock_owner(connection, owner)
     rules = list_rules(connection, owner)
     normalized = normalize_draft({
         "ruleId": None if candidate["id"] == DRAFT_ID else candidate["id"],
@@ -63,7 +63,7 @@ def save_rule(connection: psycopg.Connection, owner: UUID, candidate: dict) -> d
 
 
 def disable_rule(connection: psycopg.Connection, owner: UUID, rule_id: UUID) -> dict:
-    _lock_owner(connection, owner)
+    lock_owner(connection, owner)
     row = connection.execute(
         f"""UPDATE balsave.category_rules SET enabled = false
         WHERE user_id = %s AND id = %s RETURNING {RULE_COLUMNS}""", (owner, rule_id),
@@ -74,7 +74,7 @@ def disable_rule(connection: psycopg.Connection, owner: UUID, rule_id: UUID) -> 
 
 
 def delete_rule(connection: psycopg.Connection, owner: UUID, rule_id: UUID) -> None:
-    _lock_owner(connection, owner)
+    lock_owner(connection, owner)
     if connection.execute(
         "DELETE FROM balsave.category_rules WHERE user_id = %s AND id = %s RETURNING id", (owner, rule_id),
     ).fetchone() is None:

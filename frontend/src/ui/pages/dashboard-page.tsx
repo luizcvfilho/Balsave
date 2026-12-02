@@ -29,7 +29,7 @@ export function DashboardPage() {
   const tagFilter = useTagFilter(params);
   const {
     accounts, asOf, cards: cardList, positions, planningMonths, planningMonthOptions, plannedInstallments, currentMonth, reportedTransactions, receivableGroups, spending, paceChartPoints, canCompare,
-    balanceHistory, balanceChartPoint, failedConnections, failedInvestments, live,
+    balanceHistory, balanceChartPoint, failedConnections, failedInvestments, live, manualLedgerAvailable, connectionCount,
   } = useFinancialReports();
   const currentDay = Number(asOf.slice(8));
   const balances = summarizeBalances(accountBalances(accounts));
@@ -229,7 +229,7 @@ export function DashboardPage() {
           compareToReference={comparison}
         />
       </SectionCard>
-      <FinancialFooter live={live} />
+      <FinancialFooter live={live} manualLedgerAvailable={manualLedgerAvailable} connectionCount={connectionCount} />
     </main>
   );
 }

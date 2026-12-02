@@ -6,6 +6,7 @@ import "@fontsource-variable/inter/wght.css";
 import "@fontsource-variable/playfair-display/wght.css";
 import { Header } from "../components/layout/header";
 import { SessionViewProvider } from "../components/layout/session-view-provider";
+import { SnackbarProvider } from "../components/layout/snackbar-provider";
 import { authEnabled, sessionView } from "../data/session";
 import { BalsaveThemeProvider } from "../theme/theme-provider";
 import "./globals.css";
@@ -23,14 +24,14 @@ export const metadata: Metadata = {
 export default async function RootLayout({ children }: Readonly<{ children: React.ReactNode }>) {
   const { status, viewKey } = await sessionView();
   const configured = authEnabled();
-  const content = <>
+  const content = <SnackbarProvider>
     <Header
       signedIn={status === "active"}
       showNavigation={status !== "unavailable"}
       showHomeSignIn={status === "anonymous"}
     />
     {children}
-  </>;
+  </SnackbarProvider>;
   return (
     <html lang="pt-BR" suppressHydrationWarning>
       <body>

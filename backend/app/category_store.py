@@ -22,7 +22,7 @@ class CategoryConflict(ValueError):
     """A category name conflicts with another category owned by this user."""
 
 
-def _lock_owner(connection: psycopg.Connection, owner: UUID) -> None:
+def lock_owner(connection: psycopg.Connection, owner: UUID) -> None:
     # All preference writers use the same transaction lock. Hash collisions only
     # serialize unrelated owners; they cannot weaken ownership checks.
     connection.execute("SELECT pg_advisory_xact_lock(hashtextextended(%s, 0))", (f"balsave:categories:{owner}",))
@@ -66,7 +66,7 @@ def list_categories(connection: psycopg.Connection, owner: UUID) -> list[dict]:
 
 
 def ensure_default_categories(connection: psycopg.Connection, owner: UUID) -> list[dict]:
-    _lock_owner(connection, owner)
+    lock_owner(connection, owner)
     existing = list_categories(connection, owner)
     codes = {category["code"] for category in existing}
     for code, name in DEFAULT_CATEGORIES:
@@ -99,7 +99,7 @@ def ensure_default_categories(connection: psycopg.Connection, owner: UUID) -> li
 
 def create_category(connection: psycopg.Connection, owner: UUID, name: str) -> dict:
     name = _name(name)
-    _lock_owner(connection, owner)
+    lock_owner(connection, owner)
     _check_name(connection, owner, name)
     row = connection.execute(
         """INSERT INTO balsave.categories (user_id, name) VALUES (%s, %s)
@@ -112,7 +112,7 @@ def update_category(
     connection: psycopg.Connection, owner: UUID, category_id: UUID,
     *, name: str | None = None, archived: bool | None = None,
 ) -> dict:
-    _lock_owner(connection, owner)
+    lock_owner(connection, owner)
     row = connection.execute(
         "SELECT id, code, name, archived_at FROM balsave.categories WHERE user_id = %s AND id = %s",
         (owner, category_id),
@@ -153,7 +153,7 @@ def set_assignment(
         raise ValueError("The transaction reference is invalid.") from None
     if unclassified and category_id is not None:
         raise ValueError("An unclassified transaction cannot have a category ID.")
-    _lock_owner(connection, owner)
+    lock_owner(connection, owner)
     if category_id is None and not unclassified:
         connection.execute("DELETE FROM balsave.transaction_category_assignments WHERE user_id = %s AND entry_id = %s",
                            (owner, entry_id))
@@ -178,7 +178,7 @@ def set_assignment(
 
 
 def require_deletable(connection: psycopg.Connection, owner: UUID, category_id: UUID) -> None:
-    _lock_owner(connection, owner)
+    lock_owner(connection, owner)
     row = connection.execute(
         "SELECT code FROM balsave.categories WHERE user_id = %s AND id = %s",
         (owner, category_id),
@@ -211,7 +211,7 @@ def delete_category(
             (owner, rule_entries),
         )
     connection.execute("DELETE FROM balsave.category_rules WHERE user_id = %s AND category_id = %s", (owner, category_id))
-    connection.execute("UPDATE balsave.transactions SET category_id = NULL WHERE user_id = %s AND category_id = %s", (owner, category_id))
+    connection.execute("UPDATE balsave.transactions SET category_id = NULL, category_unclassified = true WHERE user_id = %s AND category_id = %s", (owner, category_id))
     connection.execute("DELETE FROM balsave.categories WHERE user_id = %s AND id = %s", (owner, category_id))
 
 

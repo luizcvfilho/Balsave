@@ -66,7 +66,7 @@ def apply_tags(connection, owner: UUID, data: dict) -> dict:
     ).fetchall():
         assignments.setdefault(entry_id, []).append(str(tag_id))
     for entry in data["transactions"]:
-        if imported_entry(entry):
+        if imported_entry(entry) or entry.get("manualId"):
             entry["tagIds"] = assignments.get(entry["id"], [])
         else:
             entry.pop("tagIds", None)

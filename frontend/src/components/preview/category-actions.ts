@@ -6,7 +6,7 @@ import { financialRequest } from "../../data/session";
 
 type ActionResult<T = unknown> = ({ ok: true } & T) | { ok: false; message: string };
 const uuid = /^[\da-f]{8}-(?:[\da-f]{4}-){3}[\da-f]{12}$/i;
-const entryId = /^[\da-f]{8}-(?:[\da-f]{4}-){3}[\da-f]{12}\.[\da-f]{8}-(?:[\da-f]{4}-){3}[\da-f]{12}$/i;
+const entryId = /^[\da-f]{8}-(?:[\da-f]{4}-){3}[\da-f]{12}(?:\.[\da-f]{8}-(?:[\da-f]{4}-){3}[\da-f]{12})?$/i;
 const invalidInput = { ok: false, message: "Verifique os dados informados e tente novamente." } as const;
 
 function validName(name: unknown): name is string {

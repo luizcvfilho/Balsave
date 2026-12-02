@@ -29,6 +29,7 @@ export type TransactionTag = { id: string; name: string };
 
 export type Transaction = {
   id: string;
+  manualId?: string;
   receivableEligible?: boolean;
   date: string;
   name: string;
@@ -91,6 +92,7 @@ export function transactionTotals(transactions: readonly Transaction[]) {
   let incomingCents = 0;
   let outgoingCents = 0;
   for (const transaction of transactions) {
+    if (transaction.manualId && transaction.kind === "transfer") continue;
     if (isIncoming(transaction)) incomingCents += transaction.amountCents;
     else outgoingCents += transaction.amountCents;
   }

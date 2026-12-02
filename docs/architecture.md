@@ -5,7 +5,7 @@
 | Component | Implementation |
 | --- | --- |
 | Web | Next.js App Router, React, TypeScript, Material UI, and Tailwind CSS provide a responsive interface. Shared assets carry the Balsave theme and brand. Better Auth runs in Next.js Server Actions. |
-| API | FastAPI serves health and readiness checks, checks session ownership, and handles Pluggy snapshots and owner preferences. Next.js accesses private APIs through server-side requests. |
+| API | FastAPI serves health and readiness checks, checks session ownership, and handles the manual ledger, Pluggy snapshots and owner preferences. Next.js accesses private APIs through server-side requests. |
 | Proxy | Caddy publishes the single host port, bound to `127.0.0.1:8080` by default. It serves Next.js, proxies `/api` and `/api/*` to FastAPI, and blocks browser requests to `/_internal/*`. It overwrites the client-IP header used by the authentication limiter using its trusted-proxy configuration. |
 | Database | PostgreSQL runs on a dedicated internal Compose network with the migration job, Next.js, and FastAPI. Its port is available inside that network. The named `postgres_data` volume persists across container recreation and `make down`. |
 | Migrations | Compose waits for PostgreSQL to accept the application role's credentials before running the one-shot Alembic job. Next.js and FastAPI start after the job succeeds. Alembic runs as `postgres`. FastAPI connects as `balsave_app`, a restricted login with per-table grants and no schema ownership or schema creation privilege. Caddy starts after Next.js and FastAPI pass their health checks. |
@@ -22,7 +22,7 @@ FastAPI derives the owner ID from the session for each private route. It retriev
 
 Migration `0008` introduces a dedicated identity schema and database role. Registration creates a financial owner and Better Auth credentials in a single transaction. PostgreSQL assigns the owner through an insert trigger. The identity role cannot write owner mappings or access financial records. The administrator can [link a legacy login](../README.md#migrate-existing-logins) to its existing owner ID and preserve its scrypt hash. The previous credential tables are restricted to database administrators.
 
-Migration `0009` remains in the migration history so databases that already applied it can continue to upgrade. The account metadata added by that migration is retained while the authenticated reports use Pluggy snapshots.
+Migration `0009` adds the initial manual account metadata, including institution, opening balance, card limit and archive state.
 
 Migration `0010` stores personal tags and their assignments using the owner and existing provider transaction reference. The write API verifies the transaction against the owner's Pluggy snapshot and validates every selected tag before replacing the assignments in one database transaction. Snapshot responses re-read tag preferences from PostgreSQL so they appear after provider refreshes and across backend workers.
 
@@ -33,6 +33,20 @@ Migration `0012` lets an expense category assignment store a null category ID wh
 Migration `0013` lets the application role delete tags. “Excluir etiqueta” removes the owner's tag and its saved assignments in one database transaction. The purchase records are retained.
 
 Migration `0014` records prior local category IDs when an owner changes an imported purchase's classification. Deleting a custom category restores each purchase's immediate prior category if it is still in that owner's catalog. Purchases without a recoverable prior category are explicitly left uncategorized. The same transaction deletes rules that point to the category and clears category references on affected purchases. Initial categories are protected by the service.
+
+Migration `0016` records an explicit choice to leave a manual expense uncategorized. Manual expenses use the same category rules and priority as imported expenses. An explicit category or explicit removal takes precedence, followed by a matching personal rule. Imported expenses fall back to their Pluggy classification, while manual expenses fall back to “Sem categoria”. Restoring automatic classification clears the explicit choice. Renaming a category updates its display in historical reports. Archiving retains explicit choices and prevents new assignments, while rules retain the existing archive-date policy. Deleting a category leaves affected manual expenses explicitly uncategorized.
+
+Migration `0017` supports manual transaction IDs in tag assignments. Manual expenses and income can be linked to reimbursement plans and credits, including imported records when their connection is available. Manual edits serialize with reimbursement changes and reject values or dates that invalidate saved links. Removing a manual account also removes tags and reimbursement links for its deleted entries.
+
+## Manual ledger
+
+“Contas” and “Cartões” let signed-in users choose “Cadastrar manualmente” or “Conectar via Open Finance”. “Lançamentos” and account or card details accept local movements. The owner can edit them, including both sides of a transfer from either detail. Manual purchases can use an owned category. Accounts with a zero balance and cards with no outstanding balance retain statements when archived. An active card's payment account must first be changed or cleared before that account can be archived.
+
+Migration `0015` adds the balance reference date, card billing days, and owner-scoped payment account and transfer counterpart references. Local accounts have their own UUIDs and empty provider identifiers. A transfer stores a debit and credit in the same database transaction. The balance uses both legs, while the report's income and spending omit the transfer. User-entered opening balances affect the first tracked day's balance and create no income or expense. An existing card balance is treated as opening debt. Purchases are billed by their recorded closing schedule, with billing days clamped to the end of short months. Payments reduce the oldest outstanding invoice first.
+
+Manual ledger writes serialize for each owner across backend workers. Each create request uses a stable client-generated ID so a retry can return the already saved result. Each report request reads the ledger from PostgreSQL and combines it with the owner's available provider snapshot. Empty or unavailable connections still leave the local ledger accessible. “Conexões” displays a duplicate-balance warning for users with active manual accounts. Associating a manual account with its imported counterpart requires a separate migration workflow for the overlapping history.
+
+After confirmation, “Remover conta” and “Remover cartão” delete the owned manual record and its entries in the same database transaction. Linked transfers and card payments lose both legs, and other cards using the deleted account lose their default payment account. The ledger reactivates archived counterparts if the deletion leaves them with an unsettled balance.
 
 ## Amounts and reporting dates
 
@@ -46,4 +60,4 @@ Expected amounts track what is owed. Actual receipts reduce net spending. Each a
 
 ## Starting history
 
-The reproducible demo starts with June 2026 transactions and runs through November 14, 2026. The fixed history provides a baseline for month comparisons and the October–November refund scenario. Its entries, accounts, cards, categories and event tags are synthetic and shipped with the frontend. A clean database starts with an empty ledger. The default for future manual entry is to start with the current local month. The authenticated preview can show earlier records supplied by the provider. If a spreadsheet is supplied later, assess its format from the header and synthetic rows before specifying any import work.
+The reproducible demo starts with June 2026 transactions and runs through November 14, 2026. The fixed history provides a baseline for month comparisons and the October–November refund scenario. Its entries, accounts, cards, categories and event tags are synthetic and shipped with the frontend. A clean database starts with an empty ledger. The current local date is the default for manual entry. The authenticated preview can show earlier records supplied by the provider. If a spreadsheet is supplied later, assess its format from the header and synthetic rows before specifying any import work.

@@ -15,6 +15,8 @@ import { useFinancialReports } from "../../data/financial-reports";
 import { bankBalanceImpact, summarizeBalances } from "../../lib/finance";
 import { formatAvailableMoney, formatDate, formatMoney, formatMonth, formatSignedMoney } from "../../lib/format";
 import { optionValue, optionValues, reportHref } from "../../lib/report-links";
+import { AccountOrigin, AddManualAccount, ManageManualAccount } from "./manual-account-controls";
+import { ManualMovementAction } from "./manual-movement-controls";
 
 const flowOptions = [
   { value: "in", label: "Entradas" },
@@ -23,14 +25,14 @@ const flowOptions = [
 
 export function AccountsPage() {
   const { params, href, update } = useReportQuery();
-  const { accounts, investments } = useFinancialReports();
-  const bankOptions = [...new Set([...accounts, ...investments].map(account => account.bank))]
+  const { accounts, archivedAccounts, investments } = useFinancialReports();
+  const bankOptions = [...new Set([...accounts, ...archivedAccounts, ...investments].map(account => account.bank))]
     .map(bank => ({ value: bank, label: bank }));
   const dashboardMonth = params.get("painelMes");
   const investmentId = params.get("investimento");
   const evolution = params.get("aba") === "evolucao";
   const banks = optionValues(params, "banco", bankOptions);
-  const account = accounts.find(account => account.id === params.get("conta") && (!banks.size || banks.has(account.bank)));
+  const account = [...accounts, ...archivedAccounts].find(account => account.id === params.get("conta") && (!banks.size || banks.has(account.bank)));
 
   if (investmentId) {
     const investment = investments.find(position => position.id === investmentId);
@@ -47,11 +49,11 @@ export function AccountsPage() {
   return (
     <ReportLayout title={evolution ? "Evolução do saldo" : "Contas"}
       description="Veja seus saldos, investimentos e movimentações." dashboardMonth={dashboardMonth}
-      controls={<ReportMultiSelect label="Instituição" placeholder="Todas as instituições" selectionLabel="Instituições"
+      controls={<div className="report-filters"><ReportMultiSelect label="Instituição" placeholder="Todas as instituições" selectionLabel="Instituições"
         selected={banks} options={bankOptions} onChange={values => update({
           banco: values,
           conta: account && (!values.length || values.includes(account.bank)) ? account.id : undefined,
-        })} />}>
+        })} />{!evolution && <AddManualAccount kind="bank" />}</div>}>
       <ReportNavigation label="Detalhes de contas" options={[
         { label: "Contas", href: href({ aba: undefined }), active: !evolution },
         { label: "Evolução", href: href({ aba: "evolucao" }), active: evolution },
@@ -64,7 +66,8 @@ export function AccountsPage() {
             <AccountBalances banks={banks} activeAccount={account?.id} />
             <InvestmentBalances banks={banks} />
           </div>
-          {account && <AccountStatement account={account} />}
+          <ArchivedAccounts banks={banks} selectedId={account?.id} />
+          {account && <AccountStatement key={account.id} account={account} />}
         </>
       )}
     </ReportLayout>
@@ -129,14 +132,15 @@ function AccountBalances({ banks, activeAccount }: { banks: ReadonlySet<string>;
             </div>
             <BreakdownList rows={visible.filter(account => account.bank === bankName).map(account => ({
               key: account.id,
-              label: (
+              label: <div className="report-group">
                 <Link
                   className="report-link report-action"
                   href={`${href({ conta: account.id })}#extrato`}
                   aria-label={`Ver extrato de ${bankName} · ${account.name}`}
                   aria-current={activeAccount === account.id ? "true" : undefined}
                 >{account.name}</Link>
-              ),
+                <AccountOrigin manual={Boolean(account.manual)} />
+              </div>,
               value: formatAvailableMoney(account.balanceCents),
             }))} />
           </li>
@@ -144,6 +148,18 @@ function AccountBalances({ banks, activeAccount }: { banks: ReadonlySet<string>;
       </ul>
     </SectionCard>
   );
+}
+
+function ArchivedAccounts({ banks, selectedId }: { banks: ReadonlySet<string>; selectedId?: string }) {
+  const { archivedAccounts } = useFinancialReports();
+  const { href } = useReportQuery();
+  const visible = archivedAccounts.filter(account => !banks.size || banks.has(account.bank));
+  if (!visible.length) return null;
+  return <SectionCard id="contas-arquivadas" title="Contas arquivadas">
+    <BreakdownList rows={visible.map(account => ({ key: account.id, label: <Link className="report-link report-action"
+      href={`${href({ conta: account.id })}#extrato`} aria-current={selectedId === account.id ? "true" : undefined}>{account.name}</Link>,
+    value: <AccountOrigin manual /> }))} />
+  </SectionCard>;
 }
 
 function AccountStatement({ account }: { account: ReportAccount }) {
@@ -162,7 +178,18 @@ function AccountStatement({ account }: { account: ReportAccount }) {
   const dashboardMonth = params.get("painelMes") ?? undefined;
 
   return (
-    <SectionCard id="extrato" title="Extrato" description={`${account.bank} · ${account.name}`}>
+    <SectionCard id="extrato" title="Extrato" description={account.manual && account.bank === account.name ? account.name : `${account.bank} · ${account.name}`}>
+      {account.manual && <>
+        <ReportMetrics items={[
+          { label: "Saldo atual", value: formatAvailableMoney(account.balanceCents) },
+          { label: "Saldo inicial", value: formatMoney(account.manual.openingCents) },
+          ...(account.manual.openingOn ? [{ label: "Data de referência", value: formatDate(account.manual.openingOn) }] : []),
+        ]} />
+        <div className="report-filters">
+          {!account.manual.archived && <ManualMovementAction defaults={{ account: account.id }} />}
+          <ManageManualAccount record={account} kind="bank" />
+        </div>
+      </>}
       <div className="report-filters">
         <PeriodFields period={period} update={update} />
         <ReportMultiSelect label="Movimentação" placeholder="Todas as movimentações" selectionLabel="Movimentações"
